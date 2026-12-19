@@ -1,5 +1,5 @@
 /**
- * Liquid glass GLSL ES 1.00 shaders.
+ * Liquid glass GLSL ES 3.00 shaders (WebGL2).
  * Extracted verbatim from DSH-Theme-Engine: client/src/08-shaders.js
  *
  *   VERTEX_SHADER         full-screen triangle
@@ -8,10 +8,11 @@
  *   BLUR_FRAGMENT_SHADER  normalised 13-tap poisson-disc Gaussian (ping-pong 1–4x)
  */
 
-export const VERTEX_SHADER = "attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }";
+export const VERTEX_SHADER = "#version 300 es\nlayout(location = 0) in vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }";
 
-export const FRAGMENT_SHADER = String.raw`
+export const FRAGMENT_SHADER = String.raw`#version 300 es
 precision highp float;
+out vec4 fragColor;
 uniform vec2 uRes;
 uniform vec2 uJitter;
 uniform vec2 uScreen;
@@ -121,13 +122,13 @@ vec2 fuv = clamp(rippled + warp, 0.002, 0.998);
 // split collapses, which saves two dependent texture fetches per pixel.
 vec2 ca = (fuv - 0.5) * 0.004 * step(0.02, uFlow);
 vec3 color;
-color.r = texture2D(uTex, clamp(fuv + ca, 0.002, 0.998)).r;
-color.g = texture2D(uTex, fuv).g;
-color.b = texture2D(uTex, clamp(fuv - ca, 0.002, 0.998)).b;
+color.r = texture(uTex, clamp(fuv + ca, 0.002, 0.998)).r;
+color.g = texture(uTex, fuv).g;
+color.b = texture(uTex, clamp(fuv - ca, 0.002, 0.998)).b;
 // Cross-fade after a wallpaper swap: a 1.1 s recapture otherwise lands as a
 // visible jump every time, even when only a caret moved on the desktop.
 if (uBlend < 0.999) {
-vec3 before = texture2D(uPrev, fuv).rgb;
+vec3 before = texture(uPrev, fuv).rgb;
 color = mix(before, color, uBlend);
 }
 
@@ -145,7 +146,7 @@ float luma = dot(color, vec3(0.299, 0.587, 0.114));
 color = mix(vec3(luma), color, uSat);
 color *= 1.0 - uDim * 0.85;
 
-gl_FragColor = vec4(color, 1.0);
+fragColor = vec4(color, 1.0);
 }
 `;
 
@@ -154,28 +155,29 @@ gl_FragColor = vec4(color, 1.0);
 // pass). Offsets: centre, 4 axis at 1.41r, 4 diagonal at 1r, 4 axis at
 // 2.2r. The renderer runs this one kernel 1–4 times (ping-pong) so the
 // same 13 taps stay smooth all the way to a 48 px slider position.
-export const BLUR_FRAGMENT_SHADER = String.raw`
+export const BLUR_FRAGMENT_SHADER = String.raw`#version 300 es
 precision mediump float;
+out vec4 fragColor;
 uniform sampler2D uTex;
 uniform vec2 uTexel;
 uniform float uRadius;
 void main() {
 vec2 uv = gl_FragCoord.xy * uTexel;
 vec2 r = uTexel * uRadius;
-vec3 color = texture2D(uTex, uv).rgb * 0.1370;
-color += texture2D(uTex, uv + vec2(r.x * 1.41, 0.0)).rgb * 0.1044;
-color += texture2D(uTex, uv - vec2(r.x * 1.41, 0.0)).rgb * 0.1044;
-color += texture2D(uTex, uv + vec2(0.0, r.y * 1.41)).rgb * 0.1044;
-color += texture2D(uTex, uv - vec2(0.0, r.y * 1.41)).rgb * 0.1044;
-color += texture2D(uTex, uv + vec2(r.x, r.y)).rgb * 0.0820;
-color += texture2D(uTex, uv - vec2(r.x, r.y)).rgb * 0.0820;
-color += texture2D(uTex, uv + vec2(r.x, -r.y)).rgb * 0.0820;
-color += texture2D(uTex, uv - vec2(r.x, -r.y)).rgb * 0.0820;
-color += texture2D(uTex, uv + vec2(r.x * 2.2, 0.0)).rgb * 0.0294;
-color += texture2D(uTex, uv - vec2(r.x * 2.2, 0.0)).rgb * 0.0294;
-color += texture2D(uTex, uv + vec2(0.0, r.y * 2.2)).rgb * 0.0294;
-color += texture2D(uTex, uv - vec2(0.0, r.y * 2.2)).rgb * 0.0294;
-gl_FragColor = vec4(color, 1.0);
+vec3 color = texture(uTex, uv).rgb * 0.1370;
+color += texture(uTex, uv + vec2(r.x * 1.41, 0.0)).rgb * 0.1044;
+color += texture(uTex, uv - vec2(r.x * 1.41, 0.0)).rgb * 0.1044;
+color += texture(uTex, uv + vec2(0.0, r.y * 1.41)).rgb * 0.1044;
+color += texture(uTex, uv - vec2(0.0, r.y * 1.41)).rgb * 0.1044;
+color += texture(uTex, uv + vec2(r.x, r.y)).rgb * 0.0820;
+color += texture(uTex, uv - vec2(r.x, r.y)).rgb * 0.0820;
+color += texture(uTex, uv + vec2(r.x, -r.y)).rgb * 0.0820;
+color += texture(uTex, uv - vec2(r.x, -r.y)).rgb * 0.0820;
+color += texture(uTex, uv + vec2(r.x * 2.2, 0.0)).rgb * 0.0294;
+color += texture(uTex, uv - vec2(r.x * 2.2, 0.0)).rgb * 0.0294;
+color += texture(uTex, uv + vec2(0.0, r.y * 2.2)).rgb * 0.0294;
+color += texture(uTex, uv - vec2(0.0, r.y * 2.2)).rgb * 0.0294;
+fragColor = vec4(color, 1.0);
 }
 `;
 

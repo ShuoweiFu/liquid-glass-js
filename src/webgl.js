@@ -35,7 +35,12 @@ export function createLiquidCanvas(options = {}) {
 	const viewW = () => (container ? container.clientWidth || window.innerWidth : window.innerWidth);
 	const viewH = () => (container ? container.clientHeight || window.innerHeight : window.innerHeight);
 
-	const gl = canvas.getContext("webgl", {
+	// WebGL2 (GLSL ES 3.00). This canvas is the shared liquid-glass layer for
+	// both the Liquid Glass module and the Wallpaper Engine module; the two
+	// modules are mutually exclusive, so one renderer serves both. The bundled
+	// WebWallGL scene player also draws in WebGL2, so its canvas feeds this
+	// pipeline without a backend mismatch.
+	const gl = canvas.getContext("webgl2", {
 		antialias: false,
 		alpha: false,
 		depth: false,
@@ -95,14 +100,19 @@ export function createLiquidCanvas(options = {}) {
 		return null;
 	}
 
-	gl.useProgram(program);
-
+	// One VAO owns the full-screen triangle for every liquid-glass program:
+	// the vertex shader pins aPos to location 0 with a GLSL ES 3.00 layout
+	// qualifier, so the main pass, the blur prepass and the upscaler share
+	// the same attribute state.
+	const vao = gl.createVertexArray();
+	gl.bindVertexArray(vao);
 	const buffer = gl.createBuffer();
 	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-	const aPos = gl.getAttribLocation(program, "aPos");
-	gl.enableVertexAttribArray(aPos);
-	gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+	gl.enableVertexAttribArray(0);
+	gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+	gl.bindVertexArray(null);
+	gl.useProgram(program);
 
 	const uniforms = {
 		res: gl.getUniformLocation(program, "uRes"),
@@ -148,7 +158,6 @@ export function createLiquidCanvas(options = {}) {
 		blurUniforms.tex = gl.getUniformLocation(blurProgram, "uTex");
 		blurUniforms.texel = gl.getUniformLocation(blurProgram, "uTexel");
 		blurUniforms.radius = gl.getUniformLocation(blurProgram, "uRadius");
-		blurUniforms.aPos = gl.getAttribLocation(blurProgram, "aPos");
 	}
 
 	let texture = null;
@@ -235,7 +244,7 @@ export function createLiquidCanvas(options = {}) {
 			if (prevBlur) gl.deleteTexture(prevBlur.tex);
 			const tex = gl.createTexture();
 			gl.bindTexture(gl.TEXTURE_2D, tex);
-			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, source.width, source.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, source.width, source.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -260,7 +269,7 @@ export function createLiquidCanvas(options = {}) {
 			if (prevBlur) gl.deleteTexture(prevBlur.tex);
 			const tex = gl.createTexture();
 			gl.bindTexture(gl.TEXTURE_2D, tex);
-			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -321,7 +330,7 @@ export function createLiquidCanvas(options = {}) {
 		// texSubImage2D would leave the old rows in place, so a size change has
 		// to reallocate the texture before uploading the new frame.
 		if (texture.width !== liveFrame.width || texture.height !== liveFrame.height) {
-			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, liveFrame);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, liveFrame);
 			texture.width = liveFrame.width;
 			texture.height = liveFrame.height;
 		} else {
@@ -381,7 +390,7 @@ export function createLiquidCanvas(options = {}) {
 		}
 		const tex = gl.createTexture();
 		gl.bindTexture(gl.TEXTURE_2D, tex);
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -430,11 +439,7 @@ export function createLiquidCanvas(options = {}) {
 		// scratch buffer (another full-resolution texture) is pure waste.
 		blurTargetB = passes > 1 ? makeTarget(blurTargetB, width, height) : freeTarget(blurTargetB);
 		gl.useProgram(blurProgram);
-		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-		if (blurUniforms.aPos >= 0) {
-			gl.enableVertexAttribArray(blurUniforms.aPos);
-			gl.vertexAttribPointer(blurUniforms.aPos, 2, gl.FLOAT, false, 0, 0);
-		}
+		gl.bindVertexArray(vao);
 		gl.uniform1i(blurUniforms.tex, 0);
 		gl.uniform2f(blurUniforms.texel, 1 / width, 1 / height);
 		gl.uniform1f(blurUniforms.radius, radius);
@@ -461,9 +466,7 @@ export function createLiquidCanvas(options = {}) {
 		// Start the 420 ms cross-fade from the snapshot to the fresh blur.
 		blendStart = prevBlur ? performance.now() : 0;
 		gl.useProgram(program);
-		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-		gl.enableVertexAttribArray(aPos);
-		gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+		gl.bindVertexArray(vao);
 	}
 
 	/** Where the window sits on screen, in CSS pixels (plus canvas scale). */
@@ -523,11 +526,9 @@ export function createLiquidCanvas(options = {}) {
 		const jitter = active && upscale.mode === "taau" ? JITTER[jitterIndex++ % JITTER.length] : [0, 0];
 
 		// Re-bind the main program: the post pass leaves its own program
-		// and vertex attribute state current.
+		// and VAO current.
 		gl.useProgram(program);
-		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-		gl.enableVertexAttribArray(aPos);
-		gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+		gl.bindVertexArray(vao);
 		gl.uniform2f(uniforms.res, internalW, internalH);
 		gl.uniform2f(uniforms.jitter, jitter[0], jitter[1]);
 		gl.uniform1f(uniforms.scale, drawScale);
@@ -561,9 +562,7 @@ export function createLiquidCanvas(options = {}) {
 		const source = blurTarget || texture;
 		const paint = (width, height, scale) => {
 			gl.useProgram(program);
-			gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-			gl.enableVertexAttribArray(aPos);
-			gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+			gl.bindVertexArray(vao);
 			gl.uniform2f(uniforms.res, width, height);
 			gl.uniform1f(uniforms.scale, scale);
 			if (!source) return;
@@ -758,7 +757,7 @@ export function createLiquidCanvas(options = {}) {
 		const liveHandle = gl.createTexture();
 		gl.bindTexture(gl.TEXTURE_2D, liveHandle);
 		gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, liveFrame);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, liveFrame);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -880,7 +879,7 @@ export function createLiquidCanvas(options = {}) {
 			gl.bindTexture(gl.TEXTURE_2D, handle);
 			// Rows are uploaded top-down; the shader flips V explicitly.
 			gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -1080,6 +1079,7 @@ export function createLiquidCanvas(options = {}) {
 			if (blurProgram) gl.deleteProgram(blurProgram);
 			gl.deleteProgram(program);
 			gl.deleteBuffer(buffer);
+			gl.deleteVertexArray(vao);
 			window.removeEventListener("resize", onWindowResize);
 			const lose = gl.getExtension("WEBGL_lose_context");
 			if (lose) lose.loseContext();

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
 	BLACK_LUM,
 	RECOVER_LUM,
@@ -139,6 +140,34 @@ test("shaders carry the extracted pipeline constants", () => {
 	assert.match(BLUR_FRAGMENT_SHADER, /0\.1044/);
 	assert.match(BLUR_FRAGMENT_SHADER, /0\.0820/);
 	assert.match(BLUR_FRAGMENT_SHADER, /0\.0294/);
+});
+
+test("WebGL2 pipeline: GLSL ES 3.00 shaders, VAO, webgl2 context, RGBA8 targets", () => {
+	for (const [name, source] of [["VERTEX_SHADER", VERTEX_SHADER], ["FRAGMENT_SHADER", FRAGMENT_SHADER], ["BLUR_FRAGMENT_SHADER", BLUR_FRAGMENT_SHADER]]) {
+		assert.ok(source.startsWith("#version 300 es"), `${name} must start with #version 300 es`);
+		assert.doesNotMatch(source, /\bgl_FragColor\b|\btexture2D\s*\(|\battribute\b|\bvarying\b/, `${name} still uses GLSL ES 1.00 syntax`);
+	}
+	assert.match(VERTEX_SHADER, /layout\(location = 0\) in vec2 aPos/);
+	assert.match(FRAGMENT_SHADER, /out vec4 fragColor;/);
+	assert.match(BLUR_FRAGMENT_SHADER, /out vec4 fragColor;/);
+	assert.match(FRAGMENT_SHADER, /fragColor = vec4\(color, 1\.0\);/);
+	assert.match(BLUR_FRAGMENT_SHADER, /texture\(uTex,/);
+
+	const webgl = readFileSync(new URL("../src/webgl.js", import.meta.url), "utf8");
+	assert.match(webgl, /getContext\("webgl2"/);
+	assert.doesNotMatch(webgl, /getContext\("webgl"/);
+	assert.match(webgl, /createVertexArray\(\)/);
+	assert.match(webgl, /gl\.bindVertexArray\(vao\)/);
+	assert.match(webgl, /gl\.RGBA8/);
+	assert.doesNotMatch(webgl, /texImage2D\(gl\.TEXTURE_2D, 0, gl\.RGBA,/);
+	assert.doesNotMatch(webgl, /vertexAttribPointer\(aPos/);
+
+	const upscale = readFileSync(new URL("../src/upscale.js", import.meta.url), "utf8");
+	assert.match(upscale, /layout\(location = 0\) in vec2 aPos; out vec2 vUv/);
+	assert.equal((upscale.match(/String\.raw`#version 300 es/g) || []).length, 5);
+	assert.doesNotMatch(upscale, /\bgl_FragColor\b|\btexture2D\s*\(|\bvarying\b/);
+	assert.match(upscale, /createVertexArray\(\)/);
+	assert.match(upscale, /gl\.RGBA8/);
 });
 
 test("context guard switches to static on first loss and disables on second", () => {

@@ -1,7 +1,7 @@
 {
   "name": "liquid-glass-js",
   "version": "1.0.0",
-  "description": "Standalone liquid-glass background renderer extracted from DSH-Theme-Engine: WebGL1 liquid shader with 13-tap blur prepass, WebGPU backend, FSR1/TAAU/bicubic/Lanczos upscalers, 2x2/4x4 SSAA box-resolve, adaptive ink tokens and five-layer performance guards.",
+  "description": "Standalone liquid-glass background renderer extracted from DSH-Theme-Engine: WebGL2 (GLSL ES 3.00) liquid shader with 13-tap blur prepass, WebGPU backend, FSR1/TAAU/bicubic/Lanczos upscalers, 2x2/4x4 SSAA box-resolve, adaptive ink tokens and five-layer performance guards.",
   "type": "module",
   "license": "Apache-2.0",
   "main": "./src/index.js",
@@ -35,7 +35,7 @@
     "liquid-glass",
     "glassmorphism",
     "webgl",
-    "webgl1",
+    "webgl2",
     "webgpu",
     "fsr1",
     "ssaa",

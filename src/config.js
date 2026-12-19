@@ -110,7 +110,7 @@ export function probeHardware() {
 		const canvas = document.createElement("canvas");
 		canvas.width = 1;
 		canvas.height = 1;
-		const gl = canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+		const gl = canvas.getContext("webgl2");
 		if (gl) {
 			const debug = gl.getExtension("WEBGL_debug_renderer_info");
 			HW.renderer = String((debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || "").trim();

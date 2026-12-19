@@ -4,8 +4,9 @@ import { compileShader } from "./shaders.js";
  * Post-process upscaler / anti-aliasing for the liquid-glass pass.
  *
  * All modes consume one scene texture rendered at (possibly) a lower
- * internal resolution and write the full-resolution canvas. The WebGL
- * context is still WebGL1: no compute shaders, no storage textures.
+ * internal resolution and write the full-resolution canvas. Shaders are
+ * GLSL ES 3.00 running on the shared WebGL2 context created by
+ * 10-webgl.js (no compute shaders, no storage textures).
  *
  * Modes:
  *   bilinear  - one tap, cheapest
@@ -16,25 +17,30 @@ import { compileShader } from "./shaders.js";
  *   checker   - checkerboard reconstruction
  *   neural    - WebGL edge-sharpen fallback, not a neural network
  *
- * There is no hardware MSAA here. The legacy "msaa" setting means SSAA:
- * 10-webgl.js renders at 2x/4x and this module box-resolves it. WebGL1
- * cannot attach a multisampled renderbuffer to an FBO without vendor
- * extensions; SSAA is the portable equivalent.
+ * The legacy "msaa" setting still means SSAA: 10-webgl.js renders at
+ * 2x/4x and this module box-resolves the exact texel block. It is kept
+ * as-is on WebGL2 so existing settings and output stay identical.
  */
 export function createUpscaler(gl) {
-	const POST_VERT = "attribute vec2 aPos; varying vec2 vUv; void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }";
+	const POST_VERT = "#version 300 es\nlayout(location = 0) in vec2 aPos; out vec2 vUv; void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }";
 	const QUAD = new Float32Array([-1, -1, 3, -1, -1, 3]);
 	const buffer = gl.createBuffer();
+	const vao = gl.createVertexArray();
+	gl.bindVertexArray(vao);
 	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 	gl.bufferData(gl.ARRAY_BUFFER, QUAD, gl.STATIC_DRAW);
+	gl.enableVertexAttribArray(0);
+	gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+	gl.bindVertexArray(null);
 
-	const SPATIAL_FRAG = String.raw`
+	const SPATIAL_FRAG = String.raw`#version 300 es
 precision mediump float;
+out vec4 fragColor;
 uniform sampler2D uTex;
 uniform vec2 uSrcSize;
 uniform vec2 uOutSize;
 uniform int uMode;
-varying vec2 vUv;
+in vec2 vUv;
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec4 cubic(float v) {
 vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
@@ -60,22 +66,22 @@ vec2 base = (floor(t) + 0.5) / texSize;
 vec2 o = 1.0 / texSize;
 vec4 wx = cubic(f.x);
 vec4 wy = cubic(f.y);
-vec3 s00 = texture2D(uTex, base + vec2(-o.x, -o.y)).rgb;
-vec3 s10 = texture2D(uTex, base + vec2(0.0, -o.y)).rgb;
-vec3 s20 = texture2D(uTex, base + vec2(o.x, -o.y)).rgb;
-vec3 s30 = texture2D(uTex, base + vec2(2.0 * o.x, -o.y)).rgb;
-vec3 s01 = texture2D(uTex, base + vec2(-o.x, 0.0)).rgb;
-vec3 s11 = texture2D(uTex, base).rgb;
-vec3 s21 = texture2D(uTex, base + vec2(o.x, 0.0)).rgb;
-vec3 s31 = texture2D(uTex, base + vec2(2.0 * o.x, 0.0)).rgb;
-vec3 s02 = texture2D(uTex, base + vec2(-o.x, o.y)).rgb;
-vec3 s12 = texture2D(uTex, base + vec2(0.0, o.y)).rgb;
-vec3 s22 = texture2D(uTex, base + vec2(o.x, o.y)).rgb;
-vec3 s32 = texture2D(uTex, base + vec2(2.0 * o.x, o.y)).rgb;
-vec3 s03 = texture2D(uTex, base + vec2(-o.x, 2.0 * o.y)).rgb;
-vec3 s13 = texture2D(uTex, base + vec2(0.0, 2.0 * o.y)).rgb;
-vec3 s23 = texture2D(uTex, base + vec2(o.x, 2.0 * o.y)).rgb;
-vec3 s33 = texture2D(uTex, base + vec2(2.0 * o.x, 2.0 * o.y)).rgb;
+vec3 s00 = texture(uTex, base + vec2(-o.x, -o.y)).rgb;
+vec3 s10 = texture(uTex, base + vec2(0.0, -o.y)).rgb;
+vec3 s20 = texture(uTex, base + vec2(o.x, -o.y)).rgb;
+vec3 s30 = texture(uTex, base + vec2(2.0 * o.x, -o.y)).rgb;
+vec3 s01 = texture(uTex, base + vec2(-o.x, 0.0)).rgb;
+vec3 s11 = texture(uTex, base).rgb;
+vec3 s21 = texture(uTex, base + vec2(o.x, 0.0)).rgb;
+vec3 s31 = texture(uTex, base + vec2(2.0 * o.x, 0.0)).rgb;
+vec3 s02 = texture(uTex, base + vec2(-o.x, o.y)).rgb;
+vec3 s12 = texture(uTex, base + vec2(0.0, o.y)).rgb;
+vec3 s22 = texture(uTex, base + vec2(o.x, o.y)).rgb;
+vec3 s32 = texture(uTex, base + vec2(2.0 * o.x, o.y)).rgb;
+vec3 s03 = texture(uTex, base + vec2(-o.x, 2.0 * o.y)).rgb;
+vec3 s13 = texture(uTex, base + vec2(0.0, 2.0 * o.y)).rgb;
+vec3 s23 = texture(uTex, base + vec2(o.x, 2.0 * o.y)).rgb;
+vec3 s33 = texture(uTex, base + vec2(2.0 * o.x, 2.0 * o.y)).rgb;
 vec3 row0 = s00 * wx.x + s10 * wx.y + s20 * wx.z + s30 * wx.w;
 vec3 row1 = s01 * wx.x + s11 * wx.y + s21 * wx.z + s31 * wx.w;
 vec3 row2 = s02 * wx.x + s12 * wx.y + s22 * wx.z + s32 * wx.w;
@@ -105,22 +111,22 @@ float w03 = lanczos(-1.0 - f.x) * lanczos(2.0 - f.y);
 float w13 = lanczos(0.0 - f.x) * lanczos(2.0 - f.y);
 float w23 = lanczos(1.0 - f.x) * lanczos(2.0 - f.y);
 float w33 = lanczos(2.0 - f.x) * lanczos(2.0 - f.y);
-vec3 s00 = texture2D(uTex, base + vec2(-o.x, -o.y)).rgb;
-vec3 s10 = texture2D(uTex, base + vec2(0.0, -o.y)).rgb;
-vec3 s20 = texture2D(uTex, base + vec2(o.x, -o.y)).rgb;
-vec3 s30 = texture2D(uTex, base + vec2(2.0 * o.x, -o.y)).rgb;
-vec3 s01 = texture2D(uTex, base + vec2(-o.x, 0.0)).rgb;
-vec3 s11 = texture2D(uTex, base).rgb;
-vec3 s21 = texture2D(uTex, base + vec2(o.x, 0.0)).rgb;
-vec3 s31 = texture2D(uTex, base + vec2(2.0 * o.x, 0.0)).rgb;
-vec3 s02 = texture2D(uTex, base + vec2(-o.x, o.y)).rgb;
-vec3 s12 = texture2D(uTex, base + vec2(0.0, o.y)).rgb;
-vec3 s22 = texture2D(uTex, base + vec2(o.x, o.y)).rgb;
-vec3 s32 = texture2D(uTex, base + vec2(2.0 * o.x, o.y)).rgb;
-vec3 s03 = texture2D(uTex, base + vec2(-o.x, 2.0 * o.y)).rgb;
-vec3 s13 = texture2D(uTex, base + vec2(0.0, 2.0 * o.y)).rgb;
-vec3 s23 = texture2D(uTex, base + vec2(o.x, 2.0 * o.y)).rgb;
-vec3 s33 = texture2D(uTex, base + vec2(2.0 * o.x, 2.0 * o.y)).rgb;
+vec3 s00 = texture(uTex, base + vec2(-o.x, -o.y)).rgb;
+vec3 s10 = texture(uTex, base + vec2(0.0, -o.y)).rgb;
+vec3 s20 = texture(uTex, base + vec2(o.x, -o.y)).rgb;
+vec3 s30 = texture(uTex, base + vec2(2.0 * o.x, -o.y)).rgb;
+vec3 s01 = texture(uTex, base + vec2(-o.x, 0.0)).rgb;
+vec3 s11 = texture(uTex, base).rgb;
+vec3 s21 = texture(uTex, base + vec2(o.x, 0.0)).rgb;
+vec3 s31 = texture(uTex, base + vec2(2.0 * o.x, 0.0)).rgb;
+vec3 s02 = texture(uTex, base + vec2(-o.x, o.y)).rgb;
+vec3 s12 = texture(uTex, base + vec2(0.0, o.y)).rgb;
+vec3 s22 = texture(uTex, base + vec2(o.x, o.y)).rgb;
+vec3 s32 = texture(uTex, base + vec2(2.0 * o.x, o.y)).rgb;
+vec3 s03 = texture(uTex, base + vec2(-o.x, 2.0 * o.y)).rgb;
+vec3 s13 = texture(uTex, base + vec2(0.0, 2.0 * o.y)).rgb;
+vec3 s23 = texture(uTex, base + vec2(o.x, 2.0 * o.y)).rgb;
+vec3 s33 = texture(uTex, base + vec2(2.0 * o.x, 2.0 * o.y)).rgb;
 vec3 acc = s00 * w00 + s10 * w10 + s20 * w20 + s30 * w30
 + s01 * w01 + s11 * w11 + s21 * w21 + s31 * w31
 + s02 * w02 + s12 * w12 + s22 * w22 + s32 * w32
@@ -131,22 +137,22 @@ return acc / max(wsum, 0.0001);
 }
 vec3 checker(vec2 uv) {
 vec2 px = 1.0 / uSrcSize;
-vec3 c = texture2D(uTex, uv).rgb;
-vec3 a = texture2D(uTex, uv + vec2(px.x, px.y)).rgb;
-vec3 b = texture2D(uTex, uv + vec2(-px.x, -px.y)).rgb;
-vec3 d = texture2D(uTex, uv + vec2(px.x, -px.y)).rgb;
-vec3 e = texture2D(uTex, uv + vec2(-px.x, px.y)).rgb;
+vec3 c = texture(uTex, uv).rgb;
+vec3 a = texture(uTex, uv + vec2(px.x, px.y)).rgb;
+vec3 b = texture(uTex, uv + vec2(-px.x, -px.y)).rgb;
+vec3 d = texture(uTex, uv + vec2(px.x, -px.y)).rgb;
+vec3 e = texture(uTex, uv + vec2(-px.x, px.y)).rgb;
 float phase = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0);
 vec3 diag = phase < 0.5 ? (a + b) * 0.5 : (d + e) * 0.5;
 return c * 0.4 + diag * 0.6;
 }
 vec3 neural(vec2 uv) {
 vec2 px = 1.0 / uSrcSize;
-vec3 c = texture2D(uTex, uv).rgb;
-vec3 n = texture2D(uTex, uv + vec2(0.0, px.y)).rgb;
-vec3 s = texture2D(uTex, uv - vec2(0.0, px.y)).rgb;
-vec3 w = texture2D(uTex, uv - vec2(px.x, 0.0)).rgb;
-vec3 e = texture2D(uTex, uv + vec2(px.x, 0.0)).rgb;
+vec3 c = texture(uTex, uv).rgb;
+vec3 n = texture(uTex, uv + vec2(0.0, px.y)).rgb;
+vec3 s = texture(uTex, uv - vec2(0.0, px.y)).rgb;
+vec3 w = texture(uTex, uv - vec2(px.x, 0.0)).rgb;
+vec3 e = texture(uTex, uv + vec2(px.x, 0.0)).rgb;
 vec3 avg = (n + s + w + e) * 0.25;
 float edge = clamp(length(c - avg) * 4.0, 0.0, 1.0);
 vec3 sharp = c + (c - avg) * (0.55 + 0.55 * edge);
@@ -166,45 +172,46 @@ vec3 acc = vec3(0.0);
 for (int y = 0; y < 4; y++) {
 	for (int x = 0; x < 4; x++) {
 		vec2 o = (vec2(float(x), float(y)) - 1.5) * px;
-		acc += texture2D(uTex, uv + o).rgb;
+		acc += texture(uTex, uv + o).rgb;
 	}
 }
 return acc * 0.0625;
 }
 if (ratio >= 1.75) {
 vec3 acc = vec3(0.0);
-acc += texture2D(uTex, uv - px * 0.5).rgb;
-acc += texture2D(uTex, uv + vec2(px.x, -px.y) * 0.5).rgb;
-acc += texture2D(uTex, uv + vec2(-px.x, px.y) * 0.5).rgb;
-acc += texture2D(uTex, uv + px * 0.5).rgb;
+acc += texture(uTex, uv - px * 0.5).rgb;
+acc += texture(uTex, uv + vec2(px.x, -px.y) * 0.5).rgb;
+acc += texture(uTex, uv + vec2(-px.x, px.y) * 0.5).rgb;
+acc += texture(uTex, uv + px * 0.5).rgb;
 return acc * 0.25;
 }
-return texture2D(uTex, uv).rgb;
+return texture(uTex, uv).rgb;
 }
 void main() {
 vec2 uv = vUv;
 if (uMode == 1) {
-gl_FragColor = vec4(bicubic(uv), 1.0);
+fragColor = vec4(bicubic(uv), 1.0);
 } else if (uMode == 2) {
-gl_FragColor = vec4(lanczos2(uv), 1.0);
+fragColor = vec4(lanczos2(uv), 1.0);
 } else if (uMode == 5) {
-gl_FragColor = vec4(checker(uv), 1.0);
+fragColor = vec4(checker(uv), 1.0);
 } else if (uMode == 6) {
-gl_FragColor = vec4(neural(uv), 1.0);
+fragColor = vec4(neural(uv), 1.0);
 } else {
-gl_FragColor = vec4(boxDown(uv), 1.0);
+fragColor = vec4(boxDown(uv), 1.0);
 }
 }
 `;
 
-	const EASU_FRAG = String.raw`
+	const EASU_FRAG = String.raw`#version 300 es
 precision highp float;
-// AMD FidelityFX FSR1 EASU, 12-tap, GLSL ES 1.00 port.
+out vec4 fragColor;
+// AMD FidelityFX FSR1 EASU, 12-tap, GLSL ES 3.00 port.
 // Copyright (c) 2021 Advanced Micro Devices, Inc. MIT licensed.
 // See NOTICE for the full attribution.
 uniform sampler2D uTex;
 uniform vec2 uSrcSize;
-varying vec2 vUv;
+in vec2 vUv;
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void easuTap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len2, float lob, float clp, vec3 c) {
 vec2 v = vec2(off.x * dir.x + off.y * dir.y, off.x * (-dir.y) + off.y * dir.x);
@@ -245,18 +252,18 @@ vec2 fp = floor(srcPix);
 vec2 pp = srcPix - fp;
 vec2 px = 1.0 / uSrcSize;
 vec2 p0 = (fp + 0.5) * px;
-vec3 b = texture2D(uTex, p0 + vec2(0.0, -px.y)).rgb;
-vec3 c = texture2D(uTex, p0 + vec2(px.x, -px.y)).rgb;
-vec3 e = texture2D(uTex, p0 + vec2(-px.x, 0.0)).rgb;
-vec3 f = texture2D(uTex, p0).rgb;
-vec3 g = texture2D(uTex, p0 + vec2(px.x, 0.0)).rgb;
-vec3 h = texture2D(uTex, p0 + vec2(2.0 * px.x, 0.0)).rgb;
-vec3 i = texture2D(uTex, p0 + vec2(-px.x, px.y)).rgb;
-vec3 j = texture2D(uTex, p0 + vec2(0.0, px.y)).rgb;
-vec3 k = texture2D(uTex, p0 + vec2(px.x, px.y)).rgb;
-vec3 l = texture2D(uTex, p0 + vec2(2.0 * px.x, px.y)).rgb;
-vec3 n = texture2D(uTex, p0 + vec2(0.0, 2.0 * px.y)).rgb;
-vec3 o = texture2D(uTex, p0 + vec2(px.x, 2.0 * px.y)).rgb;
+vec3 b = texture(uTex, p0 + vec2(0.0, -px.y)).rgb;
+vec3 c = texture(uTex, p0 + vec2(px.x, -px.y)).rgb;
+vec3 e = texture(uTex, p0 + vec2(-px.x, 0.0)).rgb;
+vec3 f = texture(uTex, p0).rgb;
+vec3 g = texture(uTex, p0 + vec2(px.x, 0.0)).rgb;
+vec3 h = texture(uTex, p0 + vec2(2.0 * px.x, 0.0)).rgb;
+vec3 i = texture(uTex, p0 + vec2(-px.x, px.y)).rgb;
+vec3 j = texture(uTex, p0 + vec2(0.0, px.y)).rgb;
+vec3 k = texture(uTex, p0 + vec2(px.x, px.y)).rgb;
+vec3 l = texture(uTex, p0 + vec2(2.0 * px.x, px.y)).rgb;
+vec3 n = texture(uTex, p0 + vec2(0.0, 2.0 * px.y)).rgb;
+vec3 o = texture(uTex, p0 + vec2(px.x, 2.0 * px.y)).rgb;
 float bL = luma(b), cL = luma(c), eL = luma(e), fL = luma(f), gL = luma(g);
 float hL = luma(h), iL = luma(i), jL = luma(j), kL = luma(k), lL = luma(l);
 float nL = luma(n), oL = luma(o);
@@ -295,26 +302,27 @@ easuTap(aC, aW, vec2(2.0, 0.0) - pp, dir, len2, lob, clp, h);
 easuTap(aC, aW, vec2(1.0, 0.0) - pp, dir, len2, lob, clp, g);
 easuTap(aC, aW, vec2(1.0, 2.0) - pp, dir, len2, lob, clp, o);
 easuTap(aC, aW, vec2(0.0, 2.0) - pp, dir, len2, lob, clp, n);
-gl_FragColor = vec4(clamp(aC / max(aW, 1.0 / 32768.0), min4, max4), 1.0);
+fragColor = vec4(clamp(aC / max(aW, 1.0 / 32768.0), min4, max4), 1.0);
 }
 `;
 
-	const RCAS_FRAG = String.raw`
+	const RCAS_FRAG = String.raw`#version 300 es
 precision highp float;
-// AMD FidelityFX FSR1 RCAS (contrast-adaptive sharpening), GLSL ES 1.00 port.
+out vec4 fragColor;
+// AMD FidelityFX FSR1 RCAS (contrast-adaptive sharpening), GLSL ES 3.00 port.
 // Copyright (c) 2021 Advanced Micro Devices, Inc. MIT licensed.
 uniform sampler2D uTex;
 uniform vec2 uSrcSize;
 uniform float uSharp;
-varying vec2 vUv;
+in vec2 vUv;
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void main() {
 vec2 px = 1.0 / uSrcSize;
-vec3 b = texture2D(uTex, vUv + vec2(0.0, -px.y)).rgb;
-vec3 d = texture2D(uTex, vUv + vec2(-px.x, 0.0)).rgb;
-vec3 e = texture2D(uTex, vUv).rgb;
-vec3 f = texture2D(uTex, vUv + vec2(px.x, 0.0)).rgb;
-vec3 h = texture2D(uTex, vUv + vec2(0.0, px.y)).rgb;
+vec3 b = texture(uTex, vUv + vec2(0.0, -px.y)).rgb;
+vec3 d = texture(uTex, vUv + vec2(-px.x, 0.0)).rgb;
+vec3 e = texture(uTex, vUv).rgb;
+vec3 f = texture(uTex, vUv + vec2(px.x, 0.0)).rgb;
+vec3 h = texture(uTex, vUv + vec2(0.0, px.y)).rgb;
 float bL = luma(b), dL = luma(d), eL = luma(e), fL = luma(f), hL = luma(h);
 vec3 mn4 = min(min(b, d), min(f, h));
 vec3 mx4 = max(max(b, d), max(f, h));
@@ -324,41 +332,43 @@ vec3 hitMax = (vec3(1.0) - max(mx4, e)) / denom;
 vec3 lobe3 = max(-hitMin, hitMax);
 float lobe = max(-(0.25 - 1.0 / 16.0), min(max(max(lobe3.r, lobe3.g), lobe3.b), 0.0)) * uSharp;
 float rcpL = 1.0 / (4.0 * lobe + 1.0);
-gl_FragColor = vec4((lobe * (b + d + h + f) + e) * rcpL, 1.0);
+fragColor = vec4((lobe * (b + d + h + f) + e) * rcpL, 1.0);
 }
 `;
 
-	const TAAU_FRAG = String.raw`
+	const TAAU_FRAG = String.raw`#version 300 es
 precision mediump float;
+out vec4 fragColor;
 uniform sampler2D uTex;
 uniform sampler2D uHist;
 uniform vec2 uSrcSize;
 uniform vec2 uOutSize;
 uniform float uBlend;
-varying vec2 vUv;
+in vec2 vUv;
 void main() {
 vec2 px = 1.0 / uOutSize;
-vec3 c = texture2D(uTex, vUv).rgb;
-vec3 h = texture2D(uHist, vUv).rgb;
+vec3 c = texture(uTex, vUv).rgb;
+vec3 h = texture(uHist, vUv).rgb;
 vec3 mn = c;
 vec3 mx = c;
 for (int j = -1; j <= 1; j++) {
 for (int i = -1; i <= 1; i++) {
-	vec3 n = texture2D(uTex, vUv + vec2(float(i), float(j)) * px).rgb;
+	vec3 n = texture(uTex, vUv + vec2(float(i), float(j)) * px).rgb;
 	mn = min(mn, n);
 	mx = max(mx, n);
 }
 }
 h = clamp(h, mn, mx);
-gl_FragColor = vec4(mix(h, c, uBlend), 1.0);
+fragColor = vec4(mix(h, c, uBlend), 1.0);
 }
 `;
 
-	const COPY_FRAG = String.raw`
+	const COPY_FRAG = String.raw`#version 300 es
 precision mediump float;
+out vec4 fragColor;
 uniform sampler2D uTex;
-varying vec2 vUv;
-void main() { gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }
+in vec2 vUv;
+void main() { fragColor = vec4(texture(uTex, vUv).rgb, 1.0); }
 `;
 
 	function program(frag) {
@@ -372,7 +382,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }
 				gl.deleteProgram(p);
 				return null;
 			}
-			return { p, aPos: gl.getAttribLocation(p, "aPos") };
+			return { p };
 		} catch (error) {
 			console.warn("[liquid-glass] upscaler compile:", error);
 			return null;
@@ -425,7 +435,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }
 		}
 		const tex = gl.createTexture();
 		gl.bindTexture(gl.TEXTURE_2D, tex);
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -439,11 +449,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }
 
 	function use(entry) {
 		gl.useProgram(entry.p);
-		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-		if (entry.aPos >= 0) {
-			gl.enableVertexAttribArray(entry.aPos);
-			gl.vertexAttribPointer(entry.aPos, 2, gl.FLOAT, false, 0, 0);
-		}
+		gl.bindVertexArray(vao);
 	}
 
 	function draw(entry, targetFbo, width, height) {
@@ -614,6 +620,7 @@ void main() { gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }
 			if (entry) gl.deleteProgram(entry.p);
 		}
 		gl.deleteBuffer(buffer);
+		gl.deleteVertexArray(vao);
 	}
 
 	return {

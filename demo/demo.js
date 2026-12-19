@@ -352,7 +352,7 @@ async function mountRenderer() {
 	const epoch = ++renderEpoch;
 	teardownRenderer();
 	if (state.backend === "webgpu" && typeof navigator === "undefined" || (state.backend === "webgpu" && !navigator.gpu)) {
-		log("此浏览器没有 navigator.gpu，回退 WebGL1");
+		log("此浏览器没有 navigator.gpu，回退 WebGL2");
 		state.backend = "webgl";
 		$("backend").value = "webgl";
 	}
@@ -380,7 +380,7 @@ async function mountRenderer() {
 			if (!ok) {
 				next.dispose();
 				next = null;
-				log("WebGPU 初始化失败 → 自动回落 WebGL1");
+				log("WebGPU 初始化失败 → 自动回落 WebGL2");
 				state.backend = "webgl";
 				$("backend").value = "webgl";
 			}
@@ -392,7 +392,7 @@ async function mountRenderer() {
 		return;
 	}
 	if (!next) {
-		toastError("当前浏览器无法创建 WebGL 上下文，液态玻璃背景不可用。");
+		toastError("当前浏览器无法创建 WebGL2 上下文，液态玻璃背景不可用。");
 		$("statMode").textContent = "unavailable";
 		return;
 	}
