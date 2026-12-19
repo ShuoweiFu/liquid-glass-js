@@ -1,0 +1,57 @@
+{
+  "name": "liquid-glass-js",
+  "version": "1.0.0",
+  "description": "Standalone liquid-glass background renderer extracted from DSH-Theme-Engine: WebGL1 liquid shader with 13-tap blur prepass, WebGPU backend, FSR1/TAAU/bicubic/Lanczos upscalers, 2x2/4x4 SSAA box-resolve, adaptive ink tokens and five-layer performance guards.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./src/index.js",
+  "module": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./shaders": "./src/shaders.js",
+    "./webgl": "./src/webgl.js",
+    "./webgpu": "./src/webgpu.js",
+    "./upscale": "./src/upscale.js",
+    "./ink": "./src/ink.js",
+    "./capture": "./src/capture.js",
+    "./config": "./src/config.js",
+    "./guard": "./src/guard.js",
+    "./styles": "./src/styles.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "demo",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "demo": "npx --yes serve .",
+    "check": "node --check src/index.js && node --check src/webgl.js && node --check src/webgpu.js && node --check src/upscale.js && node --check src/ink.js && node --check src/capture.js && node --check src/config.js && node --check src/guard.js"
+  },
+  "keywords": [
+    "liquid-glass",
+    "glassmorphism",
+    "webgl",
+    "webgl1",
+    "webgpu",
+    "fsr1",
+    "ssaa",
+    "background",
+    "shader",
+    "glsl"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShuoweiFu/liquid-glass-js.git"
+  },
+  "homepage": "https://github.com/ShuoweiFu/liquid-glass-js#readme",
+  "bugs": {
+    "url": "https://github.com/ShuoweiFu/liquid-glass-js/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

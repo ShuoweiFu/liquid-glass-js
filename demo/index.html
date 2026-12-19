@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN" data-lg-enabled="on" data-lg-webgl="on" data-lg-mode="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>liquid-glass-js · 交互演示</title>
+    <link rel="stylesheet" href="./demo.css" />
+  </head>
+  <body>
+    <div id="stage" aria-hidden="true"></div>
+
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div>
+            <strong>liquid-glass-js</strong>
+            <span>LIQUID GLASS ENGINE · WebGL1 / WebGPU / FSR1 / SSAA</span>
+          </div>
+        </div>
+        <div class="top-actions">
+          <button id="pauseBtn" type="button" class="ghost">暂停</button>
+          <button id="resetBtn" type="button" class="ghost">恢复默认</button>
+        </div>
+      </header>
+
+      <section class="hero-card" id="heroCard" aria-live="polite">
+        <span class="eyebrow" id="heroEyebrow">LIQUID GLASS · ADAPTIVE INK</span>
+        <h1>桌面在玻璃后面</h1>
+        <p id="heroText">域扭曲、指针涟漪、色散、焦散与扫光都在片元着色器里实时计算；文字颜色由 <code>decideInk()</code> 按 WCAG 对比度自动选择。</p>
+        <dl class="hero-stats">
+          <div><dt>墨色</dt><dd id="inkDecision">—</dd></div>
+          <div><dt>对比度</dt><dd id="contrastReadout">—</dd></div>
+          <div><dt>霜面浓度</dt><dd id="veilReadout">—</dd></div>
+        </dl>
+      </section>
+
+      <aside class="panel" aria-label="玻璃参数">
+        <div class="panel-group">
+          <h2>壁纸 <span>WALLPAPER</span></h2>
+          <div class="row wrap" id="wallpaperButtons">
+            <button type="button" data-wallpaper="aurora" class="chip active">极光</button>
+            <button type="button" data-wallpaper="ocean" class="chip">深海</button>
+            <button type="button" data-wallpaper="paper" class="chip">纸墨</button>
+            <button type="button" data-wallpaper="neon" class="chip">霓虹夜</button>
+            <label class="chip file-chip">上传图片<input id="fileInput" type="file" accept="image/*" hidden /></label>
+          </div>
+          <label class="check"><input id="animateWallpaper" type="checkbox" /> 壁纸自身动画（程序化重绘）</label>
+        </div>
+
+        <div class="panel-group">
+          <h2>外观 <span>APPEARANCE</span></h2>
+          <label class="range" data-key="blur">
+            <span>背景模糊 <output id="blurOut">10 px</output></span>
+            <input id="blur" type="range" min="0" max="48" step="1" value="10" />
+          </label>
+          <label class="range">
+            <span>液态流动 <output id="flowOut">0.90</output></span>
+            <input id="flow" type="range" min="0" max="1.5" step="0.05" value="0.9" />
+          </label>
+          <label class="range">
+            <span>背景饱和 <output id="saturationOut">1.40</output></span>
+            <input id="saturation" type="range" min="1" max="2.4" step="0.05" value="1.4" />
+          </label>
+          <label class="range">
+            <span>壁纸压暗 <output id="dimOut">0.08</output></span>
+            <input id="dim" type="range" min="0" max="0.6" step="0.01" value="0.08" />
+          </label>
+          <label class="range">
+            <span>玻璃着色 <output id="tintOut">0.55</output></span>
+            <input id="tint" type="range" min="0" max="1" step="0.01" value="0.55" />
+          </label>
+          <label class="range">
+            <span>霜面浓度 <output id="veilOut">0.34</output></span>
+            <input id="veil" type="range" min="0" max="1" step="0.01" value="0.34" />
+          </label>
+        </div>
+
+        <div class="panel-group">
+          <h2>分辨率与抗锯齿 <span>POST</span></h2>
+          <label class="field">
+            <span>超分模式</span>
+            <select id="upscale">
+              <option value="off">关闭（原生）</option>
+              <option value="bilinear">Bilinear</option>
+              <option value="bicubic">Bicubic（4×4 Catmull-Rom）</option>
+              <option value="lanczos">Lanczos-2</option>
+              <option value="fsr1">FSR1（12-tap EASU + RCAS）</option>
+              <option value="taau">TAA-style 时域累积</option>
+              <option value="checker">Checkerboard 混合</option>
+              <option value="neural">Neural-style 锐化</option>
+            </select>
+          </label>
+          <label class="range">
+            <span>内部分辨率 <output id="upscaleScaleOut">0.65</output></span>
+            <input id="upscaleScale" type="range" min="0.25" max="1" step="0.05" value="0.65" disabled />
+          </label>
+          <label class="field">
+            <span>抗锯齿（SSAA）</span>
+            <select id="msaa">
+              <option value="1">关闭</option>
+              <option value="2">2×2 SSAA</option>
+              <option value="4">4×4 SSAA（16MP 上限）</option>
+            </select>
+          </label>
+          <p class="hint">超分与 SSAA 互斥：选超分会把 SSAA 复位到 1×，反之亦然。</p>
+        </div>
+
+        <div class="panel-group">
+          <h2>后端与性能 <span>RUNTIME</span></h2>
+          <label class="field">
+            <span>后端</span>
+            <select id="backend">
+              <option value="webgl">WebGL1（默认）</option>
+              <option value="webgpu">WebGPU（实验）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>性能档</span>
+            <select id="preset">
+              <option value="igpu">核显保命 · 30 fps · DRS</option>
+              <option value="balanced">独显均衡 · 60 fps · DRS</option>
+              <option value="beast">火神狂暴 · 144 fps · 无 DRS</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>目标帧率</span>
+            <select id="fps">
+              <option value="0">无限制</option>
+              <option value="24">24</option>
+              <option value="30" selected>30</option>
+              <option value="40">40</option>
+              <option value="48">48</option>
+              <option value="60">60</option>
+              <option value="90">90</option>
+              <option value="120">120</option>
+              <option value="144">144</option>
+            </select>
+          </label>
+          <label class="check"><input id="autoScale" type="checkbox" checked /> 动态分辨率（DRS）</label>
+          <label class="field">
+            <span>壁纸对齐</span>
+            <select id="fit">
+              <option value="cover">cover</option>
+              <option value="contain">contain</option>
+              <option value="stretch">stretch</option>
+              <option value="pixel">pixel</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>墨色方案</span>
+            <select id="inkMode">
+              <option value="auto">自动（采样壁纸亮度）</option>
+              <option value="light">锁定深色墨</option>
+              <option value="dark">锁定浅色墨</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>玻璃明暗</span>
+            <select id="glassMode">
+              <option value="dark">深色玻璃</option>
+              <option value="light">浅色玻璃</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="panel-group stats">
+          <h2>读数 <span>READOUT</span></h2>
+          <div class="stat-grid">
+            <div><span>FPS</span><b id="statFps">—</b></div>
+            <div><span>渲染耗时</span><b id="statMs">—</b></div>
+            <div><span>画布</span><b id="statCanvas">—</b></div>
+            <div><span>纹理</span><b id="statTex">—</b></div>
+            <div><span>动态分辨率</span><b id="statScale">—</b></div>
+            <div><span>超分/SSAA</span><b id="statUpscale">—</b></div>
+            <div><span>采样亮度</span><b id="statLum">—</b></div>
+            <div><span>状态</span><b id="statMode">—</b></div>
+          </div>
+          <pre id="log" class="log" aria-live="polite"></pre>
+        </div>
+      </aside>
+    </main>
+
+    <script type="module" src="./demo.js"></script>
+  </body>
+</html>
